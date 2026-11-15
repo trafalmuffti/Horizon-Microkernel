@@ -2,7 +2,7 @@ Horizon Microkernel
 =
 A hobby operating system written in C for the x86 architecture. The kernel is mostly complete and includes multitasking, messaging IPC, and a full set of system calls. Work is still being done on userspace drivers and services; an experimental VFS with keyboard and screen drivers has been implemented so far.
 
-This has been forked after the [original[(https://github.com/wquist/Horizon-Microkernel) was archived. 
+This has been forked after the [original](https://github.com/wquist/Horizon-Microkernel) was archived. 
 
 Features
 -
