@@ -20,6 +20,7 @@
 #include <debug/error.h>
 #include <util/compare.h>
 #include <stdio.h>
+#include <string.h>
 
 static size_t mod_count = 0;
 static module_t mod_info[MODULE_MAX] = {0};
@@ -40,9 +41,16 @@ void module_init(const multiboot_info_t* mbi)
 	{
 		mod_info[i].start = mb_mods[i].mod_start;
 		mod_info[i].size  = mb_mods[i].mod_end - mb_mods[i].mod_start;
+		mod_info[i].cmdline[0] = '\0';
+		if (mb_mods[i].cmdline)
+			strncpy(mod_info[i].cmdline,
+			        (const char*)(uintptr_t)mb_mods[i].cmdline,
+			        sizeof(mod_info[i].cmdline) - 1);
 
 		printf("\tAt %#10X.", mod_info[i].start);
 		printf("\t(%iKB)\n", mod_info[i].size / 1024);
+		if (mod_info[i].cmdline[0])
+			printf("\tcmdline: '%s'\n", mod_info[i].cmdline);
 	}
 }
 

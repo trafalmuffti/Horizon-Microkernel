@@ -203,6 +203,14 @@ int main()
 				}
 			}
 		}
+		else if (strcmp(cmd, "help") == 0)
+		{
+			print("Commands:\n");
+			print("  help           Show this list.\n");
+			print("  read <file>    Print a file's contents.\n");
+			print("  load <file>    Not implemented.\n");
+			print("  clear          Clear the screen.\n");
+		}
 		else if (strcmp(cmd, "load") == 0)
 		{
 			//

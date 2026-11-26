@@ -4,8 +4,9 @@
  * Sends ICMP echo requests through the network daemon (netd, SVC_NET) and
  * reports replies with round-trip times.
  *
- * Usage (argv is not yet wired up by the Horizon loader, so the target is
- * taken from PING_TARGET below; pass a dotted-quad to skip DNS):
+ * Usage (the target comes from the first command-line argument that is
+ * not the program's own module path; with no argument it falls back to
+ * PING_TARGET below; pass a dotted-quad to skip DNS):
  *
  *     ping claude.ai
  *     ping 10.0.2.2
@@ -36,10 +37,39 @@
 #include "../netd-i586/net_svc.h"
 #include "../util-i586/time.h"
 
-/* Host to ping. A dotted-quad is used directly; anything else is resolved. */
+/* Default host to ping when no argument is given. A dotted-quad is used
+ * directly; anything else is resolved. */
 #ifndef PING_TARGET
 #define PING_TARGET "claude.ai"
 #endif
+
+/*
+ * Pick the ping target out of the argument vector.
+ *
+ * Bootloaders pass a module's command line verbatim, and the first token
+ * is conventionally the module's own path (QEMU puts the full -initrd
+ * path there; GRUB puts the module line as typed). Skip any token that
+ * looks like the program itself - it contains a '/' or ends in ".elf" -
+ * and take the first remaining token as the target.
+ */
+static const char* pick_target(int argc, char** argv)
+{
+    for (int i = 0; i < argc; ++i) {
+        const char* a = argv[i];
+        size_t n = strlen(a);
+
+        if (strchr(a, '/'))
+            continue;
+        if (n >= 4 && strcmp(a + n - 4, ".elf") == 0)
+            continue;
+        if (strcmp(a, "ping") == 0)
+            continue;
+
+        return a;
+    }
+
+    return NULL;
+}
 
 #define PING_COUNT      4       /* Number of echo requests to send  */
 #define PING_PAYLOAD    32      /* Payload bytes after the header   */
@@ -238,9 +268,19 @@ static long tcp_probe(uint32_t ip, uint16_t port)
 
 /* ── Entry point ────────────────────────────────────────────────────────── */
 
-int main(void)
+int main(int argc, char** argv)
 {
-    const char *target = PING_TARGET;
+    const char *target = pick_target(argc, argv);
+    if (target && (strcmp(target, "help") == 0 ||
+                   strcmp(target, "-h") == 0 ||
+                   strcmp(target, "--help") == 0)) {
+        printf("Usage: ping [host]\n");
+        printf("  host   Domain name or dotted-quad IPv4 address.\n");
+        printf("         Defaults to %s when omitted.\n", PING_TARGET);
+        return 0;
+    }
+    if (!target)
+        target = PING_TARGET;
     uint32_t    dest_ip = 0;
     int         sock;
     int         sent = 0, received = 0;

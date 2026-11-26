@@ -7,6 +7,9 @@
 
 GLOBAL _start
 EXTERN __malloc_initialize
+EXTERN horizon_args_init
+EXTERN horizon_argc
+EXTERN horizon_argv
 EXTERN main
 EXTERN kill
 
@@ -26,7 +29,12 @@ _start: mov  esp, _init_stack
 		call __malloc_initialize
 		add esp, 4
 
+		call horizon_args_init
+		push dword [horizon_argv]
+		push dword [horizon_argc]
+
         call main
+		add esp, 8
 
         push 0
         call kill

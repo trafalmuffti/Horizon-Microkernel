@@ -39,6 +39,7 @@ struct module
 {
 	uintptr_t start;
 	size_t size;
+	char cmdline[128];
 };
 
 void module_init(const multiboot_info_t* mbi);

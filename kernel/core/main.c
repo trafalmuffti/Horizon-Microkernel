@@ -32,6 +32,8 @@
 #include <debug/ctl.h>
 #include <debug/error.h>
 #include <spec/elf/module.h>
+#include <horizon/args.h>
+#include <string.h>
 #include <util/addr.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -113,6 +115,20 @@ pid_t startp_load(const module_t* mod)
 		ssize_t rem_size = sect->reserve - sect->size;
 		if (rem_size)
 			virtual_alloc(pid, virt + sect->size, rem_size);
+	}
+
+	// Give the process its arguments: one page at HORIZON_ARGS_ADDR
+	// holding the module's Multiboot command line (zeroed if none).
+	// crt0 tokenises it and passes argc/argv to main().
+	{
+		void* block = physical_alloc();
+		char* dst = (char*)paging_map_temp(block);
+
+		memset(dst, 0, ARCH_PGSIZE);
+		if (mod->cmdline[0])
+			strncpy(dst, mod->cmdline, ARCH_PGSIZE - 1);
+
+		virtual_map(pid, HORIZON_ARGS_ADDR, block, ARCH_PGSIZE);
 	}
 
 	return pid;
