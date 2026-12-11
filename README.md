@@ -4,6 +4,8 @@ A hobby operating system written in C for the x86 architecture. The kernel is mo
 
 This has been forked after the [original](https://github.com/wquist/Horizon-Microkernel) was archived. 
 
+Documentation: [command reference](docs/COMMANDS.md) (shell, ping, program arguments, build/run) and [feature roadmap](docs/ROADMAP.md).
+
 Features
 -
 The microkernel tries not to be a direct copy of any existing operating systems. Special focus went into the areas of inter-process communication and system calls.

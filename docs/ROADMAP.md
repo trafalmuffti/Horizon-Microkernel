@@ -1,0 +1,107 @@
+# Horizon — Feature Brainstorm
+
+Ideas for where Horizon could go next, grouped by how much machinery
+they need. Each item notes what already exists to build on. The
+guiding fact about this codebase: the kernel is mostly done, and
+almost everything below is userspace work.
+
+## First: fill in the stubs
+
+1. **`ls`** — the most conspicuous absence. The shell has no way to
+   list a directory because the VFS protocol has no enumeration op:
+   it offers MOUNT / OPEN / DIRECT / READ / WRITE, and FSFIND is
+   find-by-exact-name. fatfs already walks directory entries
+   internally (`fat_enumerate`) to answer FSFIND, and devd keeps a
+   device list — so this is one new VFS op (`VFS_READDIR`), plumbing
+   in vfsd, and a shell command. Small, high value.
+2. **Fix `read` on real files.** Opening `/usr/<file>` on a FAT16
+   disk succeeds (the name lookup works end to end) but the read
+   itself comes back `Error.` Somewhere in the vfsd → fatfs → devd →
+   idehdd chain a step returns -1, and vfsd discards the failing
+   code, so the shell can't say where. Add error propagation while
+   fixing it; add a `cat` alias once it works.
+3. **Implement `load`.** The shell recognises the command and does
+   nothing. libh already exposes `spawn` / `launch` / `grant` — the
+   missing piece is a userspace ELF loader service that reads a file
+   through the VFS, grants its segments to a spawned process, and
+   launches it. This turns the shell from a demo into a shell: any
+   program on disk becomes runnable, including `ping`.
+4. **`ps`** — process/thread listing. Needs a small kernel info
+   query or a proc service; the kernel's process table is fixed-size
+   and O(1), so this is mostly formatting.
+5. **Shell line editing** — history (up-arrow) and backspace already
+   half-exists (backspace works); tab completion becomes possible
+   once `ls`/READDIR exists.
+
+## Network userland (netd is ahead of its clients)
+
+netd already speaks TCP, UDP, ICMP, DNS resolution and static
+IP configuration over its IPC protocol — `ping` is nearly the only
+client. Cheap wins:
+
+6. **`nslookup <host>`** — a dozen lines over `NET_CMD_RESOLVE`.
+7. **`ifconfig`** — `NET_CMD_IPCONFIG` exists in netd but no program
+   calls it; the address is compiled in (10.0.2.15). A tiny client,
+   or better: read IP/mask/gateway/DNS from netd's own boot-module
+   arguments, which the argv plumbing now makes possible.
+8. **`fetch <host> <path>`** — an HTTP/1.0 GET over netd's stream
+   sockets (`CONNECT` / `WAITCONN` / `SEND` / `RECV` all exist),
+   printing to the tty or saving to a file once FAT writes land.
+9. **ping options** — `-c <count>`, `-W <timeout>`, several targets
+   in one run. The argument vector is already there.
+10. **DNS robustness** — resolution is a single UDP query with one
+    timeout; add retries, a TCP fallback, and a small static hosts
+    table in netd's config for infrastructure names.
+
+## Console and session
+
+11. **A serial console.** The kernel already logs to COM1 and libh
+    can print there, but the shell is VGA/PS/2-only. A COM1 tty
+    driver (same shape as `vgatty`) would let Horizon run fully
+    headless and be scriptable — every automated test gets easier.
+12. **Virtual terminals** — two or three tty instances switched by
+    keystroke, so a long `ping` doesn't own the only screen.
+13. **Startup commands** — run a command line at boot: the shell
+    could take its first command(s) from its own module arguments
+    (`module /test.elf read /usr/MOTD`), which the argv plumbing
+    already delivers.
+
+## Filesystem
+
+14. **FAT writes.** vfsd and devd already forward WRITE requests;
+    fatfs doesn't implement `VFS_FSWRITE`. Adding it unlocks
+    `write`/`cp`/`rm` in the shell and makes `fetch` useful.
+15. **A ramdisk filesystem** for scratch space — the VFS makes this
+    a drop-in service, and it doubles as a test target that removes
+    the IDE/FAT variables when debugging the layers above it.
+16. **Filename hygiene** — fat.c carries a FIXME that libh's
+    `_toupper`/`_tolower` are swapped; case handling of 8.3 names
+    works by accident in places and should be pinned down with the
+    LFN path.
+
+## Platform and tooling
+
+17. **A bootable-image script.** `script/config.cfg` still points at
+    a macOS disk image and `hdiutil`. Add a `script/mkiso.sh` that
+    assembles a GRUB2 ISO (kernel + chosen modules + a generated
+    `grub.cfg` with arguments) and a matching `script/run-qemu.sh`,
+    so "build and boot" is two commands on Linux.
+18. **Boot smoke tests in CI.** GitHub Actions can install the cross
+    toolchain and QEMU, build everything, boot the ISO headless, and
+    grep the serial log for the shell prompt and a successful ping —
+    catching regressions like the module-over-4MB and syscall-vector
+    bugs in `fixed-bugs.txt` automatically.
+19. **A second architecture.** The README's design goal is that
+    `arch/` is the only arch-specific code. x86_64 is the obvious
+    candidate; even a partial port is the real test of that claim.
+20. **Time and timers for userspace** — netd currently polls because
+    drivers have no timer to sleep on (its own comments say so). A
+    sleep/alarm syscall would simplify netd, ping timeouts, and any
+    future daemon.
+
+## Suggested order
+
+`ls` (1) and the `read` fix (2) make the filesystem legible;
+`load` (3) makes the shell real; the serial console (11) makes
+everything testable; then the network clients (6–9) show off the
+part of the system that is already built.

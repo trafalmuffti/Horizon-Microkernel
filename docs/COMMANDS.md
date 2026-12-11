@@ -1,0 +1,127 @@
+# Horizon — Command Reference
+
+Everything a user can actually type or pass to a program today, verified
+against the source and by booting the system under QEMU. Horizon has no
+single command language: commands live in the shell, in individual
+programs, and in the build scripts.
+
+## The shell (`user/test-i586`)
+
+The shell runs on the **VGA console with a PS/2 keyboard** — not on the
+serial port. It needs these boot modules, in order: `devd`, `vfsd`,
+`vgatty`, `ps2kbd`, `test`. At startup it prints:
+
+```
+[tty] Initialized VGA driver.
+[tty] Registering with device manager... OK!
+Shell connected to TTY.
+Shell connected to keyboard.
+$>
+```
+
+| Command        | Effect |
+|----------------|--------|
+| `help`         | List the shell's commands. |
+| `read <file>`  | Print a file's contents (reads up to 2048 bytes from offset 0). Prints `reading...` first, then the contents, `Nothing to read.` for an empty result, `Error.` if the read fails, or `File not found.` if the path does not open. |
+| `load <file>`  | **Not implemented.** The command is recognised but its body is an empty stub; it silently does nothing. |
+| `clear`        | Clear the screen (sends the `ESC[2J` escape to the tty). |
+| anything else  | `Unknown command '<cmd>'.` |
+
+There is no `ls`, `cd`, `echo`, or `exit`, and no way to list a
+directory: the VFS protocol (below) has no "read directory" operation,
+so every path must be known in advance.
+
+## Filesystem paths
+
+| Path        | Provided by | Notes |
+|-------------|-------------|-------|
+| `/dev/tty`  | `vgatty`    | VGA text console. The shell's screen. Write-only in practice. |
+| `/dev/kbd`  | `ps2kbd`    | PS/2 keyboard. The shell polls it one byte at a time. |
+| `/dev/ata`  | `idehdd`    | Primary IDE master disk, raw 512-byte sectors. Only appears if a disk is attached and identified. |
+| `/usr/...`  | `fatfs`     | Root directory of the FAT16 volume on `/dev/ata`. `fatfs` mounts itself at `/usr` once it can reach the disk. File lookup is by exact name (8.3 names are matched case-insensitively in effect, long filenames are honoured). |
+
+Known issue: opening a file under `/usr` succeeds, but `read` on it
+currently returns `Error.` — see `docs/ROADMAP.md`.
+
+## `ping` (`user/ping-i586`)
+
+A standalone program, not a shell command: it runs once as a boot
+module, prints to the **serial console** (COM1) as well as through
+libh's console output, and exits.
+
+```
+ping [host]
+```
+
+- `host` — a domain name (resolved through `netd`, DNS server
+  10.0.2.3 under QEMU user networking) or a dotted-quad IPv4 address
+  (used directly, no DNS). Supplied as a boot-module argument, see
+  "Program arguments" below.
+- With no argument, the target defaults to `claude.ai`
+  (compile-time `PING_TARGET`).
+- `ping help`, `ping -h`, `ping --help` print usage and exit.
+- Behaviour: 4 echo requests, 32-byte payload, 1.5 s per-request
+  timeout, 5 s resolve timeout. If all ICMP echoes go unanswered it
+  makes one TCP connection attempt to port 443 as a reachability
+  fallback. Prints the usual summary (`packets transmitted`,
+  `rtt min/avg/max`).
+
+## Program arguments (boot-module command line)
+
+User programs receive `argc`/`argv` in `main(int argc, char** argv)`:
+
+- The kernel copies each boot module's Multiboot command line into a
+  page mapped at `0x00FFF000` (`HORIZON_ARGS_ADDR`, see
+  `lib/libh/include/horizon/args.h`) in the new process; crt0
+  tokenises it on spaces/tabs before calling `main`.
+- With **GRUB**, arguments are whatever follows the module file:
+  `module /ping.elf example.org` gives `ping` the argument
+  `example.org`. GRUB does not include the file path in the string.
+- With **QEMU** `-initrd a.elf,b.elf`, the command line is set to each
+  file's path exactly as typed, and there is no way to append custom
+  arguments — programs see just their own path (which `ping`'s
+  argument picker skips, falling back to its default target).
+- Programs that declare `main(void)` are unaffected.
+
+## Background services (no user commands)
+
+These boot modules provide services over IPC and take no input:
+`devd` (device manager, owns `/dev`), `vfsd` (virtual filesystem),
+`fatfs` (FAT16 driver), `vgatty` (VGA tty), `ps2kbd` (keyboard),
+`idehdd` (IDE disk), `netd` (TCP/IP via wolfIP on an NE2000 card at
+I/O 0x300, IRQ 9; static address 10.0.2.15/24, gateway 10.0.2.2).
+
+## Building
+
+Requires an `i586-elf` cross toolchain in `/usr/local/cross/bin`.
+From `script/`:
+
+```
+bash build.sh -t lib    -b libh   -a i586          # library first
+bash build.sh -t kernel           -a i586          # kernel
+bash build.sh -t user   -b ping   -a i586           # one user program
+bash build.sh -t user   -b devd   -a i586 -g       # -g: "generic" (-all) sources
+```
+
+Flags: `-t kernel|lib|user`, `-b <binary>`, `-a <arch>`, `-g`
+generic, `-u` update a boot disk image (paths in `script/config.cfg`;
+the shipped config is macOS-oriented and needs editing on Linux).
+
+Per-section Makefiles also work directly: kernel `make ARCH=i586`,
+lib `make ARCH=i586 TARGET=libh`, user `make ARCH=i586 TARGET=myapp`.
+
+## Running under QEMU
+
+Direct Multiboot boot (serial log on COM1):
+
+```
+qemu-system-i386 -m 64 \
+  -kernel kernel/build/kernel-i586.elf \
+  -initrd user/netd-i586/build/netd-i586/netd.elf,user/build/ping-i586/ping.elf \
+  -netdev user,id=n0 -device ne2k_isa,netdev=n0,iobase=0x300,irq=9 \
+  -display none -serial file:serial.log -monitor none
+```
+
+For module arguments, boot a GRUB ISO instead (`grub-mkrescue`) with
+a `grub.cfg` containing `multiboot /kernel.elf` and one
+`module /<name>.elf [args...]` line per program.
