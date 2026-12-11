@@ -105,8 +105,10 @@ How it flows: `main`'s return value is passed by crt0 to libh's
 `exit(status)`, which carries it on the kill syscall. Before
 destroying the process the kernel sends an exit notice — a message
 from `IPORT_KERNEL` with code `HST_NOTICE_CODE`, `args[0]` = dead
-PID, `args[1]` = status — to the parent's main thread, and the same
-facts to `SVC_PROCMGR`. Parents can unpack a received message with
+PID, `args[1]` = status — to the parent's main thread. That is the
+only recipient: the kernel names no server, so a process manager
+learns statuses the same way anyone else does, by being the parent.
+Parents can unpack a received message with
 libh's `status_notice()`. There are still no zombies: the PCB is
 freed immediately, and the kernel logs the outcome on the debug
 console, e.g. `[syscall_kill] Process 3 exited with status 6.`

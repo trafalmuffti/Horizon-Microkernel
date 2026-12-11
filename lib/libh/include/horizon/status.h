@@ -10,8 +10,8 @@
  *
  * A process reports one of these when it terminates: exit(status)
  * passes it to the kernel with the kill syscall, and the kernel
- * forwards it to the process's parent (and to SVC_PROCMGR) in an
- * exit notice before the process is destroyed. See exit() in
+ * forwards it to the process's parent in an exit notice before
+ * the process is destroyed. See exit() in
  * <sys/proc.h>.
  *
  * Codes 0-63 are for the process itself to report. The kernel

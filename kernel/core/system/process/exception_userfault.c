@@ -40,7 +40,7 @@ void exception_userfault(isr_t isr)
 	if (target_uid.tid != 0)
 		return;
 
-	// Announce the death to the parent and the process manager.
+	// Announce the death to the parent.
 	// (A specific exception code would be better than HST_FAULT,
 	// but the fault path does not currently surface one.)
 	internal_notify_exit(target_uid.pid, parent, HST_FAULT);

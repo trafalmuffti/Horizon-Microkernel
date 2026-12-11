@@ -9,8 +9,8 @@
  * Terminate the calling process, reporting 'status' first.
  *
  * The status travels with the kill syscall; the kernel forwards it
- * to the parent (and SVC_PROCMGR) in an HST_NOTICE_CODE message
- * before destroying the process. crt0 calls this with main's
+ * to the parent in an HST_NOTICE_CODE message before destroying
+ * the process. crt0 calls this with main's
  * return value, so returning from main is exiting with that status.
  */
 void exit(hstatus_t status)

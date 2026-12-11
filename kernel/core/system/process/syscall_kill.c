@@ -53,8 +53,7 @@ void syscall_kill(pid_t pid, msgdata_t status)
 	else
 		syscall_return_set(ENONE);
 
-	// Announce the death and its exit status to the parent and the
-	// process manager.
+	// Announce the death and its exit status to the parent.
 	dtrace("Process %i exited with status %i.", pid, status);
 	internal_notify_exit(pid, parent, status);
 }
