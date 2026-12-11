@@ -248,3 +248,62 @@ B15. Clock lost whole wraps when more than 2^32 cycles passed between reads
               binaries reference no __udivdi3 or __umoddi3. Booted: ping
               behaves as before. The 1.5 s timeout did not fire in the
               observed run, because every request received some reply.
+
+
+PART C - FIXES FROM THE dc / READ WORK (2026-12-10)
+---------------------------------------------------
+
+C1. fatfs: FSFIND reported not-found files as found
+    File:     user/fatfs-all/main.c
+    Symptom:  Opening a nonexistent file under /usr "succeeded" with a
+              garbage file handle (empty name, cluster 0, size 0), so
+              the following read failed with a bare "Error." instead of
+              the open failing with "File not found."
+    Cause:    The search loop's cursor is size_t (unsigned), and the
+              not-found check was `iter >= 0`, which is always true for
+              an unsigned value. fat_enumerate returning -1 (as
+              SIZE_MAX) therefore passed the check.
+    Fix:      Track a `found` flag set only on an actual name match,
+              and compare the cursor against (size_t)-1.
+    Verified: Booted. read of a file that exists now returns its
+              contents; see C3 for the case side of the same path.
+
+C2. libh: _toupper and _tolower were swapped
+    File:     lib/libh/include/ctype.h
+    Symptom:  fatfs built 8.3 directory names in lowercase ("hello.txt")
+              instead of the uppercase stored on disk.
+    Cause:    _toupper(a) was ((a)|0x20), which sets the lowercase bit;
+              _tolower(a) was ((a)&0x5F), which clears it. Exactly
+              backwards (already flagged by a FIXME in fat.c).
+    Fix:      Swapped the two macro bodies; removed the FIXME.
+    Verified: Booted. Directory listings now show HELLO.TXT, and
+              lookups still succeed in either case (C3).
+
+C3. fatfs: name lookup was case-sensitive on a case-insensitive format
+    File:     user/fatfs-all/main.c
+    Symptom:  `read /usr/hello.txt` could not find a file stored as
+              HELLO.TXT once C2 made the enumerated names uppercase.
+    Cause:    FSFIND compared names with strcmp. FAT names are
+              case-insensitive by definition.
+    Fix:      Compare with a local ASCII case-folding helper.
+    Verified: Booted. Both `read /usr/HELLO.TXT` and
+              `read /usr/hello.txt` print the file's contents, as does
+              `read /usr/docs/inner.txt` through a subdirectory.
+
+C4. fatfs: a FAT32 volume was silently misread as FAT16
+    File:     user/fatfs-all/main.c
+    Symptom:  With a FAT32 disk attached, /usr mounted but every
+              lookup failed: fatfs read the FAT itself as the root
+              directory and found nothing.
+    Cause:    fat.c implements FAT16 only, and nothing checked the
+              volume type. A FAT32 BPB has fat_sectors == 0 and
+              dirent_count == 0 in the 16-bit fields, so the computed
+              root directory sector landed at the start of the FAT.
+    Fix:      fatfs now refuses a volume whose 16-bit FAT size or root
+              entry count is zero (or whose sector size is not 512),
+              printing "[fatfs] Unsupported volume: FAT16 required."
+              and exiting instead of mounting garbage.
+    Verified: Booted against a FAT16 image (HELLO.TXT/NOTES.TXT read
+              and list correctly). Note the original "read is broken"
+              report was chased with a FAT32 test image; on a real
+              FAT16 volume the remaining failures were C1-C3.

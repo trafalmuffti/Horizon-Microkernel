@@ -10,8 +10,23 @@
 #include "../util-i586/fs.h"
 #include "../vfsd-all/fs.h"
 #include "fat.h"
+#include <stdio.h>
 
 ipcport_t filesystem;
+
+/* FAT names are case-insensitive; compare with an ASCII fold. */
+static bool name_equal(const char* a, const char* b)
+{
+	while (*a && *b)
+	{
+		char ca = (*a >= 'a' && *a <= 'z') ? (char)(*a - 32) : *a;
+		char cb = (*b >= 'a' && *b <= 'z') ? (char)(*b - 32) : *b;
+		if (ca != cb)
+			return false;
+		++a; ++b;
+	}
+	return *a == *b;
+}
 
 ipcport_t device;
 int disk;
@@ -41,6 +56,17 @@ int main()
 	fat_volume_t vol = {0};
 	fat_init(device, disk, &vol);
 
+	/* fat.c implements FAT16 only. A FAT32 volume has no 16-bit
+	 * FAT size and no root directory entry count; refuse it
+	 * instead of misreading it as a corrupt FAT16 volume. */
+	if (vol.boot_record.fat_sectors == 0 ||
+	    vol.boot_record.dirent_count == 0 ||
+	    vol.boot_record.sector_bytes != 512)
+	{
+		printf("[fatfs] Unsupported volume: FAT16 required.\n");
+		return 1;
+	}
+
 	if (fs_mount(filesystem, "/usr") < 0)
 		return 1;
 
@@ -60,14 +86,18 @@ int main()
 				fat_file_t* parent = (fat_file_t*)(req.args[0]);
 				fat_file_t* file = malloc(sizeof(fat_file_t));
 
+				bool found = false;
 				size_t iter = 0;
-				while ((iter = fat_enumerate(&vol, parent, iter, file)) != -1)
+				while ((iter = fat_enumerate(&vol, parent, iter, file)) != (size_t)-1)
 				{
-					if (strcmp(file->name, req.payload.buf) == 0)
+					if (name_equal(file->name, (char*)req.payload.buf))
+					{
+						found = true;
 						break;
+					}
 				}
 
-				if (iter >= 0)
+				if (found)
 				{
 					res.code = (uintptr_t)file;
 					res.args[0] = file->type;
@@ -96,6 +126,27 @@ int main()
 				send(&res);
 				free(buffer);
 
+				break;
+			}
+			case VFS_FSREADDIR:
+			{
+				fat_file_t* parent = (fat_file_t*)(req.args[0]);
+				size_t cursor = req.args[1];
+
+				fat_file_t* file = malloc(sizeof(fat_file_t));
+				size_t next = fat_enumerate(&vol, parent, cursor, file);
+
+				if (next != (size_t)-1)
+				{
+					res.code = file->type;
+					res.args[0] = file->size;
+					res.args[1] = next;
+					msg_attach_payload(&res, file->name,
+					                   strlen(file->name)+1);
+				}
+
+				send(&res);
+				free(file);
 				break;
 			}
 			default:

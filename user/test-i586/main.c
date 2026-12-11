@@ -77,6 +77,35 @@ int open(const char* path)
 	return res.code;
 }
 
+/* Fetch one directory entry. The cursor is opaque: pass 0 first,
+ * then the next cursor each reply returns. Returns the entry type
+ * (0 = file, 1 = directory) or -1 when the listing is over or the
+ * path cannot be listed. */
+int readdir(const char* path, size_t cursor, char* name,
+            size_t* size, size_t* next)
+{
+	struct msg req;
+	msg_create(&req, filesystem, VFS_READDIR);
+
+	msg_set_args(&req, 1, cursor);
+	msg_attach_payload(&req, (void*)path, strlen(path)+1);
+
+	send(&req);
+	wait(req.to);
+
+	struct msg res;
+	msg_attach_payload(&res, name, 32);
+
+	recv(&res);
+	if (res.code < 0)
+		return -1;
+
+	*size = res.args[0];
+	*next = res.args[1];
+
+	return res.code;
+}
+
 int read(int fd, char* buffer, size_t size, size_t off)
 {
 	struct msg req;
@@ -203,11 +232,62 @@ int main()
 				}
 			}
 		}
+		else if (strcmp(cmd, "dc") == 0)
+		{
+			if (arg)
+			{
+				size_t cursor = 0;
+				bool any = false;
+				while (true)
+				{
+					char name[32] = {0};
+					size_t size = 0, next = 0;
+					int type = readdir(arg, cursor, name, &size, &next);
+					if (type < 0)
+						break;
+
+					any = true;
+					print(name);
+					if (type == 1)
+						print("/");
+					else
+					{
+						char num[16];
+						int n = 0;
+						if (!size)
+							num[n++] = '0';
+						while (size)
+						{
+							num[n++] = '0' + (size % 10);
+							size /= 10;
+						}
+						print(" (");
+						while (n)
+						{
+							char digit[] = { num[--n], '\0' };
+							print(digit);
+						}
+						print(" bytes)");
+					}
+					print("\n");
+
+					cursor = next;
+				}
+
+				if (!any)
+					print("Cannot list that directory.");
+			}
+			else
+			{
+				print("Usage: dc <directory>");
+			}
+		}
 		else if (strcmp(cmd, "help") == 0)
 		{
 			print("Commands:\n");
 			print("  help           Show this list.\n");
 			print("  read <file>    Print a file's contents.\n");
+			print("  dc <directory> List a directory's contents.\n");
 			print("  load <file>    Not implemented.\n");
 			print("  clear          Clear the screen.\n");
 		}

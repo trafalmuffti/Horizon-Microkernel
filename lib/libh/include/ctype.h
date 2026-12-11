@@ -8,7 +8,7 @@
 #define islower(a) (((unsigned)(a)-'a') < 26)
 #define isupper(a) (((unsigned)(a)-'A') < 26)
 
-#define _toupper(a) ((a)|0x20)
-#define _tolower(a) ((a)&0x5F)
+#define _toupper(a) ((a)&0x5F)
+#define _tolower(a) ((a)|0x20)
 
 #endif

@@ -4,6 +4,7 @@
 #include <sys/msg.h>
 #include <stdbool.h>
 #include <malloc.h>
+#include <string.h>
 
 #include "../util-i586/msg.h"
 #include "../util-i586/fs.h"
@@ -111,6 +112,24 @@ int main()
 				send(&res);
 
 				free(buffer);
+				break;
+			}
+			case VFS_FSREADDIR:
+			{
+				/* The cursor is a plain index into the device list. */
+				device_t* dev = device_at(req.args[1]);
+				if (!dev)
+				{
+					send(&res);
+					break;
+				}
+
+				res.code = 0;
+				res.args[0] = 0;
+				res.args[1] = req.args[1] + 1;
+				msg_attach_payload(&res, dev->name, strlen(dev->name)+1);
+
+				send(&res);
 				break;
 			}
 			case VFS_FSWRITE:

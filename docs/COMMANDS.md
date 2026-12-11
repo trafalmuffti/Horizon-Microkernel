@@ -23,6 +23,7 @@ $>
 |----------------|--------|
 | `help`         | List the shell's commands. |
 | `read <file>`  | Print a file's contents (reads up to 2048 bytes from offset 0). Prints `reading...` first, then the contents, `Nothing to read.` for an empty result, `Error.` if the read fails, or `File not found.` if the path does not open. |
+| `dc <directory>` | List a directory's contents, one entry per line: files as `NAME (size bytes)`, directories as `NAME/`. Works on any mount whose server supports it (fatfs for `/usr`, devd for `/dev`). Prints `Cannot list that directory.` when the path is missing or not a listable directory. |
 | `load <file>`  | **Not implemented.** The command is recognised but its body is an empty stub; it silently does nothing. |
 | `clear`        | Clear the screen (sends the `ESC[2J` escape to the tty). |
 | anything else  | `Unknown command '<cmd>'.` |

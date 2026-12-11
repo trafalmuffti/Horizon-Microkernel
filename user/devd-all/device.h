@@ -16,4 +16,5 @@ struct device
 void device_add(const char* name, ipcport_t port);
 
 device_t* device_get(size_t uid);
+device_t* device_at(size_t index);
 device_t* device_find(const char* name);

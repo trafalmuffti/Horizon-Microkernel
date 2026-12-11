@@ -89,6 +89,34 @@ int file_write(node_t* node, void* data, size_t size, size_t off)
 	return res.code;
 }
 
+/* Ask a filesystem server for one directory entry. The cursor is
+ * opaque: whatever the server returns as the next cursor is handed
+ * back to it on the following call. Returns the entry type
+ * (0 = file, 1 = directory) or -1 when there are no more entries. */
+int file_readdir(node_t* node, size_t cursor, char* name,
+                 size_t* size, size_t* next)
+{
+	struct msg req;
+	msg_create(&req, node->owner, VFS_FSREADDIR);
+
+	msg_set_args(&req, 2, node->uid, cursor);
+
+	send(&req);
+	wait(req.to);
+
+	struct msg res;
+	msg_attach_payload(&res, name, 32);
+
+	recv(&res);
+	if (res.code < 0)
+		return -1;
+
+	*size = res.args[0];
+	*next = res.args[1];
+
+	return res.code;
+}
+
 void handle_request(struct msg* req, struct msg* res)
 {
 	ipcport_t target = req->from;
@@ -155,6 +183,26 @@ void handle_request(struct msg* req, struct msg* res)
 			msg_attach_payload(res, data, bytes);
 
 			res->code = bytes;
+			break;
+		}
+		case VFS_READDIR:
+		{
+			node_t* node = node_find(&root_node, buffer+1, false);
+			if (!node || (node->type != NODE_DIR &&
+			              node->type != NODE_MOUNT))
+				return;
+
+			char name[32] = {0};
+			size_t size = 0, next = 0;
+			int type = file_readdir(node, req->args[0],
+			                        name, &size, &next);
+			if (type < 0)
+				return;
+
+			msg_set_args(res, 2, size, next);
+			msg_attach_payload(res, name, strlen(name)+1);
+
+			res->code = type;
 			break;
 		}
 		case VFS_WRITE:

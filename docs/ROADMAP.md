@@ -7,14 +7,24 @@ almost everything below is userspace work.
 
 ## First: fill in the stubs
 
-1. **`ls`** — the most conspicuous absence. The shell has no way to
+1. **`ls`** — DONE 2026-12-10 as the shell's `dc` command
+   (`VFS_READDIR` / `VFS_FSREADDIR` with an opaque per-server cursor;
+   fatfs and devd both answer it, so `dc /usr` and `dc /dev` work,
+   including subdirectories). The original notes follow. The most
+   conspicuous absence. The shell has no way to
    list a directory because the VFS protocol has no enumeration op:
    it offers MOUNT / OPEN / DIRECT / READ / WRITE, and FSFIND is
    find-by-exact-name. fatfs already walks directory entries
    internally (`fat_enumerate`) to answer FSFIND, and devd keeps a
    device list — so this is one new VFS op (`VFS_READDIR`), plumbing
    in vfsd, and a shell command. Small, high value.
-2. **Fix `read` on real files.** Opening `/usr/<file>` on a FAT16
+2. **Fix `read` on real files.** DONE 2026-12-10: the chain itself
+   was sound; the failures were a fabricated "found" result in
+   fatfs FSFIND (unsigned cursor check), the swapped libh
+   `_toupper`/`_tolower`, case-sensitive lookup on a case-insensitive
+   format, and a FAT32 test image being silently misread as FAT16
+   (fatfs now refuses non-FAT16 volumes). See fixed-bugs.txt C1–C4.
+   Opening `/usr/<file>` on a FAT16
    disk succeeds (the name lookup works end to end) but the read
    itself comes back `Error.` Somewhere in the vfsd → fatfs → devd →
    idehdd chain a step returns -1, and vfsd discards the failing

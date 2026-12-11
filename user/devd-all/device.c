@@ -31,6 +31,18 @@ device_t* device_get(size_t uid)
 	return NULL;
 }
 
+device_t* device_at(size_t index)
+{
+	device_t* curr = device_head;
+	while (curr && index > 0)
+	{
+		--index;
+		curr = curr->next;
+	}
+
+	return curr;
+}
+
 device_t* device_find(const char* name)
 {
 	device_t* curr = device_head;

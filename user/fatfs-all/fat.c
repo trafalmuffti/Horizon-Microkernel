@@ -1,7 +1,7 @@
 #include "fat.h"
 #include <sys/msg.h>
 #include <sys/sched.h>
-#include <ctype.h> //< FIXME: _tolower and _toupper are swapped.
+#include <ctype.h>
 #include <string.h>
 #include <malloc.h>
 #include "../util-i586/msg.h"
