@@ -4,12 +4,17 @@ char* strncpy(char* dst, const char* src, size_t n)
 {
 	char* s = dst;
 
-	while (n && src)
+	while (n && *src)
 	{
 		*s++ = *src++;
 		--n;
 	}
 
-	if (n) *s = 0;
+	while (n)
+	{
+		*s++ = 0;
+		--n;
+	}
+
 	return dst;
 }

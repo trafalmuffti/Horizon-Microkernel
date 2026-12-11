@@ -307,3 +307,23 @@ C4. fatfs: a FAT32 volume was silently misread as FAT16
               and list correctly). Note the original "read is broken"
               report was chased with a FAT32 test image; on a real
               FAT16 volume the remaining failures were C1-C3.
+
+C5. libh: strncpy never stopped at the source NUL
+    File:     lib/libh/src/string/strncpy.c
+    Symptom:  The shell died with a page fault the first time the new
+              load command copied its command line into the child's
+              arguments page: strncpy(dst, cmdline, 4095) read upward
+              from the stack through the first unmapped page (the
+              faulting address was exactly one page past the shell's
+              image) and the kernel killed the shell.
+    Cause:    The loop was `while (n && src)`, testing the pointer
+              rather than the character: it copied n bytes from the
+              source unconditionally, reading far past the end of the
+              string. Standard strncpy stops reading at the source
+              NUL and only pads the destination with zeros.
+    Fix:      Copy until the source NUL or n, then pad the rest of
+              the destination with zeros (writes only).
+    Verified: Booted. The same strncpy call in load now completes;
+              ping runs as a loaded child (see the load commit). The
+              kernel's boot loader uses the same function for module
+              command lines and benefits from the same fix.

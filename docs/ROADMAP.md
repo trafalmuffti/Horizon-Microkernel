@@ -30,12 +30,14 @@ almost everything below is userspace work.
    idehdd chain a step returns -1, and vfsd discards the failing
    code, so the shell can't say where. Add error propagation while
    fixing it; add a `cat` alias once it works.
-3. **Implement `load`.** The shell recognises the command and does
-   nothing. libh already exposes `spawn` / `launch` / `grant` — the
-   missing piece is a userspace ELF loader service that reads a file
-   through the VFS, grants its segments to a spawned process, and
-   launches it. This turns the shell from a demo into a shell: any
-   program on disk becomes runnable, including `ping`.
+3. **Implement `load`.** DONE 2026-12-10: the shell is its own
+   loader — spawn, stage each PT_LOAD segment in vmap'd pages,
+   grant them to the child, install the arguments page at
+   0x00FFF000 with the command line, launch. The kernel's exit
+   notice is drained at the prompt and reported (`Process N exited
+   with status S.`), which also keeps notices from being mistaken
+   for service replies. Found on the way: libh strncpy read past
+   the source string (fixed-bugs.txt C5).
 4. **`ps`** — process/thread listing. Needs a small kernel info
    query or a proc service; the kernel's process table is fixed-size
    and O(1), so this is mostly formatting.
