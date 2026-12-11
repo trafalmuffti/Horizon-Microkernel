@@ -118,11 +118,16 @@ client. Cheap wins:
     Multiboot modules are a file *delivery* mechanism — opaque blobs
     plus a string — but `startp_load` uses them as the process
     model: every module is assumed to be an ELF, validated or
-    silently skipped, and started at `PRIV_DRIVER`. The costs are
-    structural: no types, names, ordering or dependencies (servers
+    silently skipped, and started at `PRIV_DRIVER`. (The privilege
+    part is WONTFIX, by decision: every boot process is trusted
+    code the operator chose to load, and proper privilege
+    separation is never worth the machinery on a hobby OS — it is
+    the ordering and lifecycle costs below that are the tangle.)
+    The remaining costs are structural: no types, names, ordering
+    or dependencies (servers
     poll and spin waiting for each other — fatfs loops on
-    `get_dev_addr("/dev/ata")`), no way to mark a module
-    unprivileged, no restart or replacement, and the module string
+    `get_dev_addr("/dev/ata")`), no restart or replacement, and
+    the module string
     means different things per bootloader (GRUB passes arguments,
     QEMU's `-initrd` passes the path as typed, which is why `ping`
     had to guess which token was itself). How it should work: the
