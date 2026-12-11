@@ -46,27 +46,32 @@ currently returns `Error.` — see `docs/ROADMAP.md`.
 
 ## `ping` (`user/ping-i586`)
 
-A standalone program, not a shell command: it runs once as a boot
-module, prints to the **serial console** (COM1) as well as through
-libh's console output, and exits.
+A standalone program (not a shell command): it runs as a boot
+module, or from the shell with `load /usr/ping.elf ...`. It needs
+netd running. It sends 4 probes and prints statistics.
 
 ```
-ping [host]
+ping [-t [-p port]] [host]
 ```
 
-- `host` — a domain name (resolved through `netd`, DNS server
-  10.0.2.3 under QEMU user networking) or a dotted-quad IPv4 address
-  (used directly, no DNS). Supplied as a boot-module argument, see
-  "Program arguments" below.
-- With no argument, the target defaults to `claude.ai`
-  (compile-time `PING_TARGET`).
+- `host` is a domain name or a dotted-quad IPv4 address; it
+  defaults to `claude.ai` when omitted.
+- Default mode is ICMP echo: 4 echo requests, per-reply times, and
+  an rtt summary. If no echo replies arrive it falls back to a
+  single TCP handshake probe against port 443 before declaring
+  the host unreachable.
+- `-t` selects TCP SYN latency mode: 4 TCP handshakes against the
+  target port, each timed (SYN to handshake completion via netd's
+  `NET_CMD_WAITCONN`), with the same style of summary. `-p port`
+  sets the port (default 443). A refused or timed-out handshake
+  counts as loss.
 - `ping help`, `ping -h`, `ping --help` print usage and exit.
-- Behaviour: 4 echo requests, 32-byte payload, 1.5 s per-request
-  timeout, 5 s resolve timeout. If all ICMP echoes go unanswered it
-  makes one TCP connection attempt to port 443 as a reachability
-  fallback. Prints the usual summary (`packets transmitted`,
-  `rtt min/avg/max`).
-
+- Exit status: 0 on success, `HST_RESOLVE` (6) when the name does
+  not resolve, `HST_USAGE` (2) for bad options, 1 when no probe
+  succeeds.
+- There is no IPv6 mode: the netd protocol (`net_svc.h`) is
+  IPv4-only — every address is a single 32-bit argument — so there
+  is nothing for a `-4`/`-6` flag to switch.
 ## Program arguments (boot-module command line)
 
 User programs receive `argc`/`argv` in `main(int argc, char** argv)`:

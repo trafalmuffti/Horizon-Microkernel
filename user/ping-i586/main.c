@@ -45,34 +45,6 @@
 #define PING_TARGET "claude.ai"
 #endif
 
-/*
- * Pick the ping target out of the argument vector.
- *
- * Bootloaders pass a module's command line verbatim, and the first token
- * is conventionally the module's own path (QEMU puts the full -initrd
- * path there; GRUB puts the module line as typed). Skip any token that
- * looks like the program itself - it contains a '/' or ends in ".elf" -
- * and take the first remaining token as the target.
- */
-static const char* pick_target(int argc, char** argv)
-{
-    for (int i = 0; i < argc; ++i) {
-        const char* a = argv[i];
-        size_t n = strlen(a);
-
-        if (strchr(a, '/'))
-            continue;
-        if (n >= 4 && strcmp(a + n - 4, ".elf") == 0)
-            continue;
-        if (strcmp(a, "ping") == 0)
-            continue;
-
-        return a;
-    }
-
-    return NULL;
-}
-
 #define PING_COUNT      4       /* Number of echo requests to send  */
 #define PING_PAYLOAD    32      /* Payload bytes after the header   */
 /* Per-request wait before giving up: an echo reply, or the TCP fallback's
@@ -268,18 +240,81 @@ static long tcp_probe(uint32_t ip, uint16_t port)
     return (long)rtt_us;
 }
 
+static void print_usage(void)
+{
+    printf("Usage: ping [-t [-p port]] [host]\n");
+    printf("  host     Domain name or dotted-quad IPv4 address.\n");
+    printf("           Defaults to %s when omitted.\n", PING_TARGET);
+    printf("  -t       TCP SYN latency mode: time TCP handshakes\n");
+    printf("           instead of ICMP echo requests.\n");
+    printf("  -p port  TCP port for -t mode (default %u).\n",
+           (unsigned)PING_TCP_PORT);
+    printf("IPv6 is not supported: the netd protocol is IPv4-only.\n");
+}
+
+static bool parse_port(const char *s, uint16_t *out)
+{
+    uint32_t value = 0;
+
+    if (!*s)
+        return false;
+    for (; *s; ++s) {
+        if (*s < '0' || *s > '9')
+            return false;
+        value = value * 10 + (uint32_t)(*s - '0');
+        if (value > 65535)
+            return false;
+    }
+    if (!value)
+        return false;
+
+    *out = (uint16_t)value;
+    return true;
+}
+
 /* ── Entry point ────────────────────────────────────────────────────────── */
 
 int main(int argc, char** argv)
 {
-    const char *target = pick_target(argc, argv);
-    if (target && (strcmp(target, "help") == 0 ||
-                   strcmp(target, "-h") == 0 ||
-                   strcmp(target, "--help") == 0)) {
-        printf("Usage: ping [host]\n");
-        printf("  host   Domain name or dotted-quad IPv4 address.\n");
-        printf("         Defaults to %s when omitted.\n", PING_TARGET);
-        return 0;
+    bool        tcp_mode = false;
+    uint16_t    tcp_port = PING_TCP_PORT;
+    const char *target = NULL;
+
+    for (int i = 0; i < argc; ++i) {
+        const char *a = argv[i];
+        size_t      len;
+
+        if (!a)
+            continue;
+        if (strcmp(a, "help") == 0 || strcmp(a, "-h") == 0 ||
+            strcmp(a, "--help") == 0) {
+            print_usage();
+            return HST_OK;
+        }
+        if (strcmp(a, "-t") == 0) {
+            tcp_mode = true;
+            continue;
+        }
+        if (strcmp(a, "-p") == 0) {
+            if (i + 1 >= argc || !parse_port(argv[i + 1], &tcp_port)) {
+                printf("ping: -p needs a port number (1-65535)\n");
+                return HST_USAGE;
+            }
+            ++i;
+            continue;
+        }
+        if (a[0] == '-') {
+            printf("ping: unknown option %s\n", a);
+            print_usage();
+            return HST_USAGE;
+        }
+
+        /* The host is the first token that is not our own name or
+         * path (the loader passes the file path first). */
+        len = strlen(a);
+        if (!target && !strchr(a, '/') && strcmp(a, "ping") != 0 &&
+            !(len >= 4 && strcmp(a + len - 4, ".elf") == 0))
+            target = a;
     }
     if (!target)
         target = PING_TARGET;
@@ -317,6 +352,54 @@ int main(int argc, char** argv)
             return HST_RESOLVE;
         }
         dest_ip = (uint32_t)r;
+    }
+
+    /* ── TCP SYN latency mode ──
+     * Repeated handshake probes against one port, timed like the
+     * echo loop below and summarised the same way. */
+    if (tcp_mode) {
+        int      completed = 0;
+        uint32_t tot = 0, mn = 0xFFFFFFFFU, mx = 0;
+
+        printf("TCP SYN PING %s (", target);
+        print_ipv4(dest_ip);
+        printf("):%u\n", (unsigned)tcp_port);
+
+        for (seq = 1; seq <= PING_COUNT; seq++) {
+            long rtt = tcp_probe(dest_ip, tcp_port);
+
+            if (rtt >= 0) {
+                completed++;
+                tot += (uint32_t)rtt;
+                if ((uint32_t)rtt < mn) mn = (uint32_t)rtt;
+                if ((uint32_t)rtt > mx) mx = (uint32_t)rtt;
+
+                printf("tcp handshake from ");
+                print_ipv4(dest_ip);
+                printf(":%u seq=%d time=", (unsigned)tcp_port, seq);
+                print_duration((uint32_t)rtt);
+                printf("\n");
+            } else {
+                printf("tcp handshake seq=%d: no completion "
+                       "(refused or timed out)\n", seq);
+            }
+        }
+
+        printf("\n--- %s tcp ping statistics ---\n", target);
+        printf("%d handshakes attempted, %d completed, %d%% loss\n",
+               PING_COUNT, completed,
+               (PING_COUNT - completed) * 100 / PING_COUNT);
+        if (completed) {
+            printf("rtt min/avg/max = ");
+            print_duration(mn);
+            printf(" / ");
+            print_duration(tot / (uint32_t)completed);
+            printf(" / ");
+            print_duration(mx);
+            printf("\n");
+        }
+
+        return completed ? HST_OK : HST_ERROR;
     }
 
     printf("PING %s (", target);
