@@ -115,7 +115,17 @@ client. Cheap wins:
     of processes — at that scale the polling costs nothing worth a
     syscall, a timer queue, and the policy that comes with them.
 21. **Untangle boot: a process directory instead of
-    module-as-process.**
+    module-as-process.** DONE 2026-12-11: the kernel loads only
+    the first module — `user/procdir-i586` — and maps a table page
+    at 0x00FFE000 (`horizon/bootmods.h`) describing the rest; the
+    directory pmap's each image, loads it with the shell loader's
+    spawn/grant/launch sequence, in list order, then collects its
+    children's exit notices. If the first module is not a valid
+    image the kernel falls back to loading every module directly.
+    One lesson recorded for future servers: `recv` is
+    non-blocking, so a supervising process waits peek-and-yield —
+    a bare recv loop spins and starves the processes it watches.
+    The original notes follow.
     Multiboot modules are a file *delivery* mechanism — opaque blobs
     plus a string — but `startp_load` uses them as the process
     model: every module is assumed to be an ELF, validated or

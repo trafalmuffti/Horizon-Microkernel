@@ -33,12 +33,14 @@
 #include <debug/error.h>
 #include <spec/elf/module.h>
 #include <horizon/args.h>
+#include <horizon/bootmods.h>
 #include <string.h>
 #include <util/addr.h>
 #include <stdint.h>
 #include <stdio.h>
 
 static uint16_t startp_load(const module_t* mod);
+static pid_t startp_load_directory(void);
 
 // The kernel C entry point.
 void __noreturn kmain(int magic, const bootloader_info_t* bli, uintptr_t vmem)
@@ -65,15 +67,32 @@ void __noreturn kmain(int magic, const bootloader_info_t* bli, uintptr_t vmem)
 	process_init();
 	syscall_init();
 
-	// Load available modules as processes.
-	for (size_t i = 0; i != module_count_get(); ++i)
-	{
-		pid_t pid = startp_load(module_get(i));
-		if (!pid)
-			continue;
+	// Load the first module as the process directory and hand it
+	// the remaining modules as data (a table page at
+	// HORIZON_MODS_ADDR); starting them, in order and with their
+	// arguments, is the directory's policy, not the kernel's. If
+	// the directory cannot be loaded, fall back to loading every
+	// module directly, as before.
+	pid_t dir = 0;
+	if (module_count_get())
+		dir = startp_load_directory();
 
-		thread_uid_t uid = thread_new(pid, 0);
+	if (dir)
+	{
+		thread_uid_t uid = thread_new(dir, 0);
 		scheduler_add(uid);
+	}
+	else
+	{
+		for (size_t i = 0; i != module_count_get(); ++i)
+		{
+			pid_t pid = startp_load(module_get(i));
+			if (!pid)
+				continue;
+
+			thread_uid_t uid = thread_new(pid, 0);
+			scheduler_add(uid);
+		}
 	}
 
 	// A terminal driver is probably loaded, so no more debug out.
@@ -130,6 +149,41 @@ pid_t startp_load(const module_t* mod)
 
 		virtual_map(pid, HORIZON_ARGS_ADDR, block, ARCH_PGSIZE);
 	}
+
+	return pid;
+}
+
+// Load the first boot module as the process directory, with a page
+// at HORIZON_MODS_ADDR describing every remaining module. Returns
+// the directory's PID, or 0 if the module is not a valid image.
+pid_t startp_load_directory(void)
+{
+	pid_t pid = startp_load(module_get(0));
+	if (!pid)
+		return 0;
+
+	void* block = physical_alloc();
+	struct horizon_mods* table =
+		(struct horizon_mods*)paging_map_temp(block);
+
+	memset(table, 0, ARCH_PGSIZE);
+
+	size_t count = 0;
+	for (size_t i = 1; i != module_count_get(); ++i)
+	{
+		if (count == HORIZON_MODS_MAX)
+			break;
+
+		const module_t* mod = module_get(i);
+		table->entries[count].start = (uint32_t)mod->start;
+		table->entries[count].size  = (uint32_t)mod->size;
+		strncpy(table->entries[count].cmdline, mod->cmdline,
+		        sizeof(table->entries[count].cmdline) - 1);
+		++count;
+	}
+	table->count = (uint32_t)count;
+
+	virtual_map(pid, HORIZON_MODS_ADDR, block, ARCH_PGSIZE);
 
 	return pid;
 }

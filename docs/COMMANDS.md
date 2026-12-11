@@ -8,8 +8,9 @@ programs, and in the build scripts.
 ## The shell (`user/test-i586`)
 
 The shell runs on the **VGA console with a PS/2 keyboard** — not on the
-serial port. It needs these boot modules, in order: `devd`, `vfsd`,
-`vgatty`, `ps2kbd`, `test`. At startup it prints:
+serial port. It needs these boot modules, in order: `procdir` first
+(the process directory, see below), then `devd`, `vfsd`, `idehdd`,
+`fatfs`, `vgatty`, `ps2kbd`, `test`. At startup it prints:
 
 ```
 [tty] Initialized VGA driver.
@@ -76,10 +77,13 @@ ping [-t [-p port]] [host]
 
 User programs receive `argc`/`argv` in `main(int argc, char** argv)`:
 
-- The kernel copies each boot module's Multiboot command line into a
-  page mapped at `0x00FFF000` (`HORIZON_ARGS_ADDR`, see
-  `lib/libh/include/horizon/args.h`) in the new process; crt0
-  tokenises it on spaces/tabs before calling `main`.
+- Each process gets its command line in a page mapped at
+  `0x00FFF000` (`HORIZON_ARGS_ADDR`, see
+  `lib/libh/include/horizon/args.h`); crt0 tokenises it on
+  spaces/tabs before calling `main`. The kernel installs the page
+  for the process directory (from its Multiboot command line);
+  the directory installs it for every module it starts, and the
+  shell's `load` does the same for programs it runs.
 - With **GRUB**, arguments are whatever follows the module file:
   `module /ping.elf example.org` gives `ping` the argument
   `example.org`. GRUB does not include the file path in the string.
@@ -121,10 +125,38 @@ console, e.g. `[syscall_kill] Process 3 exited with status 6.`
 Ping uses the codes: success is `HST_OK`, DNS failure is
 `HST_RESOLVE`.
 
+## The process directory (`user/procdir-i586`)
+
+The kernel loads exactly one boot module as a process: the first
+one, which must be `procdir`. Every remaining module is handed to
+it as data — a table page at `0x00FFE000`
+(`lib/libh/include/horizon/bootmods.h`) giving each module's
+physical location, size and command line. The directory starts
+them in list order as its own children (pmap the image, then the
+same spawn/grant/launch sequence as the shell's `load`), logging
+each start on the console:
+
+```
+[procdir] Process directory: 7 module(s) handed over.
+[procdir] Started process 3: /path/to/devd.elf
+...
+[procdir] Startup complete.
+```
+
+Afterwards it collects its children's exit notices and logs them
+(`[procdir] Process 4 exited with status 0.`). Startup order,
+arguments and restarts are the directory's policy; the kernel
+names no servers. If the first module is not a valid executable,
+the kernel falls back to loading every module directly, as it did
+before. Note that `recv` is non-blocking in Horizon, so the
+directory waits peek-and-yield — a bare recv loop would spin and
+starve the processes it supervises.
+
 ## Background services (no user commands)
 
 These boot modules provide services over IPC and take no input:
-`devd` (device manager, owns `/dev`), `vfsd` (virtual filesystem),
+`procdir` (the process directory, above), `devd` (device manager,
+owns `/dev`), `vfsd` (virtual filesystem),
 `fatfs` (FAT16 driver), `vgatty` (VGA tty), `ps2kbd` (keyboard),
 `idehdd` (IDE disk), `netd` (TCP/IP via wolfIP on an NE2000 card at
 I/O 0x300, IRQ 9; static address 10.0.2.15/24, gateway 10.0.2.2).
