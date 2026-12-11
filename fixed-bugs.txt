@@ -334,8 +334,9 @@ PART D - RISC-V PORT
 
 Bugs found while porting the kernel to riscv64. D1-D4 are pre-existing
 bugs in shared code that i586 silently tolerated (a full direct map and
-32-bit words hide a lot); the port made each of them fatal. D5-D6 are
-bugs in the new port code itself, listed for the same reason as Part B.
+32-bit words hide a lot); the port made each of them fatal. D5 onward
+are bugs in the new port code itself, listed for the same reason as
+Part B.
 
 D1. bitmap: bit shifts used a 32-bit literal on a 64-bit bitmap
     File:     kernel/util/bitmap.c
@@ -440,3 +441,114 @@ D6. netd-riscv64: virtio queues never reached the device
               reported value.
     Verified: Booted (riscv64) with a pcap on the netdev. Ping to
               10.0.2.2: 4/4 replies, 0% loss, exit status 0.
+
+D7. riscv64 paging: permission bits set on non-leaf PTEs
+    File:     kernel/arch/riscv64/sw/paging.c
+    Symptom:  procdir's first instruction fetch faulted even though
+              the page tables in memory were verified entry by entry
+              (root, mid and leaf all correct, satp pointing at the
+              new directory). Cost the longest debugging round of the
+              port.
+    Cause:    leaf_entry() set PTE_U on pointer (non-leaf) entries as
+              well as on leaves. RISC-V reserves the permission bits
+              on non-leaf PTEs: QEMU's page walker fails the
+              translation if an inner PTE has any of PTE_D, PTE_A,
+              PTE_U or the attribute bits set. Only the leaf's U bit
+              decides user accessibility - the opposite of x86, where
+              every level gates access.
+    Fix:      Pointer entries carry only PTE_V.
+    Verified: Booted (riscv64). procdir loads and runs its modules.
+
+D8. riscv64 boot: the high-half jump stayed at physical addresses
+    File:     kernel/arch/riscv64/stub/boot.S
+    Symptom:  An infinite instruction-fault loop at trap_entry's
+              physical address on the first trap after paging_init
+              dropped the identity gigapage.
+    Cause:    `la` is PC-relative under the medany code model, so
+              loading the high-half entry address and jumping to it
+              kept executing at physical addresses. That is
+              self-consistent while the identity map lasts, but sp,
+              stvec and sscratch then all hold physical addresses.
+    Fix:      Add KERNEL_VIRT_BASE to the `la` result explicitly
+              before jumping.
+    Verified: Booted (riscv64).
+
+D9. riscv64 boot: vmem argument too small for the reservations
+    File:     kernel/arch/riscv64/stub/boot.S
+    Symptom:  region_reserve asserted early in kmain.
+    Cause:    The stub passed vmem = KERNEL_VIRT_BASE + 1 GiB, but
+              region reservations begin at __ekernel (base +
+              0x80213000), already above that line.
+    Fix:      Pass KERNEL_VIRT_BASE + 3 GiB, the top of the mapped
+              boot alias (all three gigapages), mirroring x86's
+              base + direct-map size.
+    Verified: Booted (riscv64).
+
+D10. riscv64 meminfo: the allocator handed out boot-owned pages
+    File:     kernel/arch/riscv64/arch.h,
+              kernel/arch/riscv64/boot/meminfo.c
+    Symptom:  physical_init faulted, and the allocator handed the
+              kernel's own first page (0x80200000) out as a page
+              directory.
+    Cause:    PHYSICAL_USABLE_BASE was the RAM base (0x80000000), so
+              pages owned by OpenSBI, the kernel image and the DTB
+              were marked free; mmap regions starting below the base
+              also produced wrapped allocator indices (addr_to_index
+              does not guard underflow - a wrap on 32-bit, a wild
+              pointer on 64-bit).
+    Fix:      PHYSICAL_USABLE_BASE is 0x81000000, above everything
+              the boot owns, and meminfo clips every region to start
+              at the base so no index can underflow.
+    Verified: Booted (riscv64).
+
+D11. riscv64 module: the initrd was not found in the FDT
+    File:     kernel/arch/riscv64/boot/module.c
+    Symptom:  module_init reported 0 boot modules; the HZMOD archive
+              passed as QEMU's -initrd was never located.
+    Cause:    QEMU writes the /chosen linux,initrd-start and
+              linux,initrd-end properties as single 4-byte cells when
+              the addresses fit in 32 bits. The reader only handled
+              8-byte (two-cell) values.
+    Fix:      Accept a property length of 4 or 8 and read a u32 or
+              u64 accordingly.
+    Verified: Booted (riscv64). The archive is found and its modules
+              are handed to procdir.
+
+D12. riscv64 interrupts: the IRQ registration loop overflowed
+    File:     kernel/arch/riscv64/sw/int/ctl.c
+    Symptom:  int_init asserted inside irq_set_isr while registering
+              handlers for all IRQs.
+    Cause:    The loop counted in irq_t, which is int8_t. This port
+              has IRQ_MAX 128, so the counter wrapped from 127 to
+              -128 mid-loop. (The x86 loop stops at 16 and never
+              reaches the wrap.)
+    Fix:      Count in int and cast to irq_t at the call.
+    Verified: Booted (riscv64).
+
+D13. riscv64: userspace printf produced no output
+    File:     kernel/arch/riscv64/arch.c (arch_sysio)
+    Symptom:  Kernel output reached the serial console, but no user
+              program printed anything - procdir appeared to hang
+              silently after being launched.
+    Cause:    libh's putchar speaks the x86 COM1 interface over the
+              sysio syscall (OUTB to 0x3F8, INB from 0x3FD). RISC-V
+              has no port I/O, and the port's arch_sysio rejected
+              those accesses, so every user printf failed silently.
+    Fix:      arch_sysio emulates exactly those two registers
+              against the NS16550A: writes to 0x3F8 go to the UART
+              THR, reads from 0x3FD return its LSR. Everything else
+              still returns EPARAM; real devices are MMIO via pmap.
+    Verified: Booted (riscv64). procdir, netd and ping all print.
+
+D14. riscv64 trap: the kernel-panic line printed empty addresses
+    File:     kernel/arch/riscv64/sw/int/trap.c
+    Symptom:  "Kernel exception 15 at  (stval )." - the faulting
+              address fields were blank, which sent one debugging
+              round to QEMU's -d int log for numbers the kernel
+              should have printed itself.
+    Cause:    The dtrace used %#lX; this printf renders the l
+              length modifier as nothing. The %#X form used
+              everywhere else in the kernel prints the full pointer.
+    Fix:      Use %#X, as the rest of the kernel does.
+    Verified: Booted (riscv64). Panic lines since then print real
+              addresses (see D1/D2, found with them).
