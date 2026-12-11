@@ -128,7 +128,12 @@ pid_t startp_load(const module_t* mod)
 		dassert(virt + sect->reserve <= KERNEL_VIRT_BASE);
 
 		// First map the actual data from physical memory.
-		virtual_map(pid, virt, (void*)phys, sect->size);
+		// (A section can be pure BSS -- some linkers emit a
+		// separate load segment with no file contents at all --
+		// in which case there is nothing to map and the whole
+		// reserve below is fresh zeroed memory.)
+		if (sect->size)
+			virtual_map(pid, virt, (void*)phys, sect->size);
 
 		// Then map any remaining with new memory.
 		ssize_t rem_size = sect->reserve - sect->size;

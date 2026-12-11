@@ -25,11 +25,13 @@
 
 static bmstack_t alloc_map = {0};
 static uint8_t* ref_counts = NULL;
+static size_t block_count = 0;
 
 //! Set up the bitmap stack as well as reference counting.
 void physical_init()
 {
 	size_t blocks = addr_to_index(PHYSICAL_USABLE_BASE, ARCH_PGSIZE, meminfo_limit_get());
+	block_count = blocks;
 	size_t alloc_size = BMSTACK_SIZE(blocks);
 	uintptr_t alloc_start = region_reserve(alloc_size);
 	dtrace("Allocated physical memory bitmap. (%iKB)", alloc_size / 1024);
@@ -79,6 +81,8 @@ void physical_retain(const void* block)
 	dassert(ref_counts);
 
 	size_t index = addr_to_index(PHYSICAL_USABLE_BASE, ARCH_PGSIZE, (uintptr_t)block);
+	if (index >= block_count) //< Not an allocator page (e.g. device memory).
+		return;
 	if (!(ref_counts[index])) //< Bad block; it was not previously allocated.
 		return;
 
@@ -93,6 +97,13 @@ bool physical_release(void* block)
 	dassert(ref_counts);
 
 	size_t index = addr_to_index(PHYSICAL_USABLE_BASE, ARCH_PGSIZE, (uintptr_t)block);
+	/* Pages outside the allocator's range were never handed out:
+	 * device memory mapped with pmap is the usual case, and a
+	 * driver tearing down its address space must not release it.
+	 * (On i586 the wrapped index silently landed in direct-mapped
+	 * RAM; on 64-bit it faults.) */
+	if (index >= block_count)
+		return false;
 	if (!(ref_counts[index]))
 		return false;
 

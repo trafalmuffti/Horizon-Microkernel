@@ -50,10 +50,16 @@
  * where only the fast-changing low bits matter. Not for timing. */
 static inline uint32_t tsc_read32(void)
 {
+#if defined(__riscv)
+    uint64_t t;
+    __asm__ volatile ("csrr %0, time" : "=r"(t));
+    return (uint32_t)t;
+#else
     uint32_t lo, hi;
     __asm__ volatile ("rdtsc" : "=a"(lo), "=d"(hi));
     (void)hi;
     return lo;
+#endif
 }
 
 /* The full 64-bit TSC. It takes centuries to wrap at any real clock rate,
@@ -62,9 +68,17 @@ static inline uint32_t tsc_read32(void)
  * libgcc, and none is done here. */
 static inline uint64_t tsc_read64(void)
 {
+#if defined(__riscv)
+    /* The time CSR is the RISC-V port's TSC: same contract, a
+     * free-running counter whose rate tscfreq() reports. */
+    uint64_t t;
+    __asm__ volatile ("csrr %0, time" : "=r"(t));
+    return t;
+#else
     uint32_t lo, hi;
     __asm__ volatile ("rdtsc" : "=a"(lo), "=d"(hi));
     return ((uint64_t)hi << 32) | lo;
+#endif
 }
 
 /* Clock state. Header-only, so each program gets its own instance. */

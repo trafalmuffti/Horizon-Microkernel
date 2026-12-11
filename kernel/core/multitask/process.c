@@ -79,6 +79,15 @@ pid_t process_new(pid_t ppid, uintptr_t entry)
 	virtual_alloc(0, (uintptr_t)process, sizeof(process_t));
 	memset(process, 0, sizeof(process_t));
 
+	// Map in the message store too. On i586 this changes
+	// nothing: the kernel page directory direct-maps all of
+	// RAM, so these pages already read as mapped and
+	// virtual_alloc skips them. On architectures without a
+	// full direct map (the RISC-V port) the array would
+	// otherwise be unbacked, and the first message delivered
+	// to the process would fault inside the kernel.
+	virtual_alloc(0, (uintptr_t)data->messages, sizeof(data->messages));
+
 	// Determine the version for this process.
 	/* Index 0 is reserved (means any version in an ipc port). */
 	block_versions[index] = max(1, block_versions[index] + 1);

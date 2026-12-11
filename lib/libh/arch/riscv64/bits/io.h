@@ -1,0 +1,7 @@
+enum SYSOP
+{
+	IO_INB,
+	IO_INW,
+	IO_OUTB,
+	IO_OUTW
+};

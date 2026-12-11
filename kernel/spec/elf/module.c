@@ -58,6 +58,10 @@ bool elf_module_validate(const module_t* module)
 	if (fheader->arch != ELF_ARCH_386)
 		return false;
 #endif
+#if defined(ARCH_RISCV)
+	if (fheader->arch != ELF_ARCH_RISCV)
+		return false;
+#endif
 
 	return true;
 }
@@ -73,6 +77,39 @@ elf_binary_t elf_module_parse(const module_t* module)
 	// Modules are not mapped to virtual memory, so temp map it.
 	elf_file_header_t* fheader_phys = (elf_file_header_t*)(module->start);
 	elf_file_header_t* fheader = paging_map_temp((void*)fheader_phys);
+
+	/* 64-bit executables have wider header fields in different
+	 * places; walk them with the matching structures. Everything
+	 * the loader downstream consumes is already abstracted into
+	 * elf_binary_t, so this is the only class-aware spot. */
+	if (fheader->fid[ELF_FID_CLASS] == ELF_CLASS_64)
+	{
+		elf64_file_header_t* hdr = (elf64_file_header_t*)fheader;
+
+		binary.entry = (uintptr_t)hdr->entry;
+		dassert(hdr->pheader_offset);
+
+		uintptr_t pheader_start = (uintptr_t)fheader_phys + hdr->pheader_offset;
+		size_t count = min(hdr->pheader_count, ELF_SECTION_MAX);
+		if (count < hdr->pheader_count)
+			dtrace("Warning: not all program headers will be parsed.");
+
+		for (size_t i = 0; i != count; ++i)
+		{
+			uintptr_t pheader_phys = index_to_addr(pheader_start, sizeof(elf64_program_header_t), i);
+			elf64_program_header_t* pheader = paging_map_temp((void*)pheader_phys);
+			if (pheader->type != ELF_PTYPE_LOAD)
+				continue;
+
+			binary.sections[i].phys = (uintptr_t)fheader_phys + (uintptr_t)pheader->offset;
+			binary.sections[i].virt = (uintptr_t)pheader->vaddr;
+			binary.sections[i].size    = (size_t)pheader->file_size;
+			binary.sections[i].reserve = (size_t)pheader->mem_size;
+			binary.sections[i].flags = pheader->flags;
+		}
+
+		return binary;
+	}
 
 	// The location of the _start symbol.
 	binary.entry = fheader->entry;

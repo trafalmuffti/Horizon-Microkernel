@@ -1,0 +1,4 @@
+#define LONG_BIT 64
+#define LONG_MAX 0x7FFFFFFFFFFFFFFFL
+
+#define PAGE_SIZE 4096

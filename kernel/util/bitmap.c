@@ -24,7 +24,7 @@ void bitmap_set(bitmap_t* bm, size_t index)
 	size_t i   = index / BITMAP_BITS;
 	size_t bit = index % BITMAP_BITS;
 
-	bm[i] |= (1 << bit);
+	bm[i] |= ((bitmap_t)1 << bit);
 }
 
 //! Clear the given bit in the bitmap.
@@ -33,7 +33,7 @@ void bitmap_clear(bitmap_t* bm, size_t index)
 	size_t i   = index / BITMAP_BITS;
 	size_t bit = index % BITMAP_BITS;
 
-	bm[i] &= ~(1 << bit);
+	bm[i] &= ~((bitmap_t)1 << bit);
 }
 
 //! Check if the bit for the given index is set.
@@ -42,7 +42,7 @@ bool bitmap_test(const bitmap_t* bm, size_t index)
 	size_t i   = index / BITMAP_BITS;
 	size_t bit = index % BITMAP_BITS;
 
-	return (bm[i] & (1 << bit));
+	return (bm[i] & ((bitmap_t)1 << bit));
 }
 
 //! Set 'items' bits to 1.
@@ -71,6 +71,6 @@ long bitmap_find_and_set(bitmap_t* bm, size_t items)
 	char bit = __builtin_ffsl(~(bm[i])) - 1; //< ffsl returns lszb + 1.
 	long index = (i * BITMAP_BITS) + bit;
 
-	bm[i] |= (1 << bit);
+	bm[i] |= ((bitmap_t)1 << bit);
 	return index;
 }

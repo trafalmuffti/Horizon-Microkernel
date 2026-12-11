@@ -327,3 +327,116 @@ C5. libh: strncpy never stopped at the source NUL
               ping runs as a loaded child (see the load commit). The
               kernel's boot loader uses the same function for module
               command lines and benefits from the same fix.
+
+
+PART D - RISC-V PORT
+--------------------
+
+Bugs found while porting the kernel to riscv64. D1-D4 are pre-existing
+bugs in shared code that i586 silently tolerated (a full direct map and
+32-bit words hide a lot); the port made each of them fatal. D5-D6 are
+bugs in the new port code itself, listed for the same reason as Part B.
+
+D1. bitmap: bit shifts used a 32-bit literal on a 64-bit bitmap
+    File:     kernel/util/bitmap.c
+    Symptom:  On riscv64 the kernel panicked in scheduler_purge with a
+              load fault at a process block + 0x930C, the slot of a
+              thread 32 that never existed, while the thread bitmap
+              correctly read 0x1 (only thread 0).
+    Cause:    bitmap_set/clear/test/find_and_set computed the mask as
+              (1 << bit) with an int literal. bitmap_t is uintptr_t:
+              64 bits wide on riscv64, so bit ranges 0..63, but the
+              32-bit shift wraps (shift count masked to 5 bits), making
+              bit 32 test as bit 0. On i586 bitmap_t is 32 bits and the
+              shift never reaches 32, so the bug was invisible.
+    Fix:      Cast the literal: ((bitmap_t)1 << bit) at all four sites.
+              Identical code on i586, where bitmap_t is 32 bits.
+    Verified: Booted (riscv64). The phantom thread is gone; process
+              teardown completes and exit statuses are delivered.
+
+D2. physical: retain/release indexed the refcount array unchecked
+    File:     kernel/core/memory/physical.c
+    Symptom:  On riscv64, killing netd panicked inside
+              physical_release with a load fault at a mangled address
+              (0x0FFFC0801A6001) while its page directory was freed.
+    Cause:    addr_to_index() does not guard underflow. Device pages a
+              driver mapped with pmap (virtio MMIO at 0x10001000) were
+              never allocated, and releasing them during address-space
+              teardown computed a wrapped, enormous index. On i586 the
+              wrapped index landed in direct-mapped RAM and silently
+              decremented whatever refcount byte lived there; on
+              64-bit the address is unmapped and faults.
+    Fix:      physical_init records the allocator's page count;
+              physical_retain/physical_release ignore blocks whose
+              index falls outside it.
+    Verified: Booted (riscv64). netd and ping exit cleanly; their
+              directories are freed without a panic.
+
+D3. process: the per-process message store was never mapped
+    File:     kernel/core/multitask/process.c
+    Symptom:  On riscv64 the first IPC message delivered to a process
+              faulted inside the kernel, reading the process block's
+              messages array (block + 0x930C, inside messages[]).
+    Cause:    process_new maps only the process_t portion of the PCB
+              block and thread_new maps each thread_t, but nothing ever
+              mapped the messages[] array between them. On i586 the
+              kernel's direct map backs the whole block reservation,
+              so the array worked anyway; riscv64 has no such backing
+              for the sparse reservation.
+    Fix:      process_new also virtual_allocs the messages array. On
+              i586 those pages already read as mapped, so
+              virtual_alloc skips them and behaviour is unchanged.
+    Verified: Booted (riscv64). Messages flow (netd service IPC and
+              ping both depend on it).
+
+D4. boot loader: a PT_LOAD with filesz 0 tripped the map assert
+    File:     kernel/core/main.c
+    Symptom:  startp_load asserted and hung loading the riscv64
+              procdir, whose ELF has a pure-BSS segment (filesz 0,
+              memsz 0x2000) emitted by lld.
+    Cause:    The loader called virtual_map for every segment,
+              including zero-size ones, and virtual_map asserts
+              size != 0. The reserve path right after already handles
+              the segment's full memsz.
+    Fix:      Skip the virtual_map call when the segment size is 0.
+              Unchanged on i586, whose linker never emits such a
+              segment.
+    Verified: Booted (riscv64); procdir loads and runs.
+
+D5. riscv64: kernel dereferences of user pointers faulted (no SUM)
+    File:     kernel/arch/riscv64/stub/trap.S
+    Symptom:  procdir's grant syscall faulted inside the kernel at
+              the `struct shm*` dereference (load fault, stval = the
+              user address), then degenerated into a nested-trap
+              panic when the fault handler itself ran.
+    Cause:    The syscall ABI passes structs by pointer and the
+              kernel dereferences them directly; S-mode may not touch
+              U=1 pages unless sstatus.SUM is set. Nothing set it.
+    Fix:      trap_entry sets SUM (bit 18) after saving the frame,
+              before calling the handler. The frame keeps the
+              interrupted context's own sstatus, so sret restores the
+              user's value.
+    Verified: Booted (riscv64). procdir's whole loader sequence
+              (spawn/vmap/grant/launch) runs; netd and ping start.
+
+D6. netd-riscv64: virtio queues never reached the device
+    File:     user/netd-riscv64/virtio_net.c
+    Symptom:  netd came up and ping sent its probes, but a pcap of
+              the QEMU netdev showed zero frames leaving the guest,
+              and QEMU's guest-error log showed the device reading
+              ring fields at physical ~0x88600 (the raw PFN values).
+    Cause:    Two parts. (a) The driver never wrote GUEST_PAGE_SIZE,
+              and QEMU shifts QUEUE_PFN by that value (default shift
+              0), so the device took the PFN itself as the ring
+              address. (b) An earlier failure in the same driver: it
+              required QUEUE_ALIGN to read back 4096, but QEMU does
+              not implement that read (returns 0, logs it as a
+              write-only register), so init bailed before any queue
+              was programmed.
+    Fix:      Write GUEST_PAGE_SIZE = 4096 before programming
+              QUEUE_PFN; accept a QUEUE_ALIGN read of 0 (the legacy
+              layout fixes the alignment at the page size, which the
+              ring math already assumes) and reject only a different
+              reported value.
+    Verified: Booted (riscv64) with a pcap on the netdev. Ping to
+              10.0.2.2: 4/4 replies, 0% loss, exit status 0.

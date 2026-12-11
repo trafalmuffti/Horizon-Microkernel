@@ -81,7 +81,8 @@ enum elf_arch
 	ELF_ARCH_68K,     //!< Motorola 68000.
 	ELF_ARCH_88K,     //!< Motorola 88000.
 	ELF_ARCH_860,     //!< Intel 80860.
-	ELF_ARCH_MIPS     //!< MIPS RS3000.
+	ELF_ARCH_MIPS,    //!< MIPS RS3000.
+	ELF_ARCH_RISCV = 243 //!< RISC-V.
 };
 
 //! Program types for the 'type' field in a program header.
@@ -135,4 +136,37 @@ struct __packed elf_program_header
 
 	uint32_t flags;
 	uint32_t align;
+};
+
+//! The format of a 64-bit ELF file header.
+typedef struct elf64_file_header elf64_file_header_t;
+struct __packed elf64_file_header
+{
+	uint8_t fid[ELF_FID_LENGTH];
+	uint16_t type;
+	uint16_t arch;
+	uint32_t version;
+	uint64_t entry;
+	uint64_t pheader_offset;
+	uint64_t sheader_offset;
+	uint32_t flags;
+	uint16_t size;
+	uint16_t pheader_size;
+	uint16_t pheader_count;
+	uint16_t sheader_size;
+	uint16_t sheader_count;
+	uint16_t sheader_strtbl;
+};
+
+//! The format of a 64-bit ELF program header.
+typedef struct elf64_program_header elf64_program_header_t;
+struct __packed elf64_program_header
+{
+	uint32_t type;
+	uint32_t flags;
+	uint64_t offset;
+	uint64_t vaddr, paddr;
+	uint64_t file_size;
+	uint64_t mem_size;
+	uint64_t align;
 };
