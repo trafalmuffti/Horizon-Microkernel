@@ -106,10 +106,14 @@ client. Cheap wins:
 19. **A second architecture.** The README's design goal is that
     `arch/` is the only arch-specific code. x86_64 is the obvious
     candidate; even a partial port is the real test of that claim.
-20. **Time and timers for userspace** — netd currently polls because
-    drivers have no timer to sleep on (its own comments say so). A
-    sleep/alarm syscall would simplify netd, ping timeouts, and any
-    future daemon.
+20. **Time and timers for userspace** — WONTADD. netd currently
+    polls because drivers have no timer to sleep on, and polling is
+    the right design here: a process checking the time each time the
+    scheduler runs it is the same thing as the kernel waking it on a
+    timer, except the mechanism stays out of the kernel. This is a
+    microkernel, and it is not meant to run more than a fixed number
+    of processes — at that scale the polling costs nothing worth a
+    syscall, a timer queue, and the policy that comes with them.
 
 ## Suggested order
 
