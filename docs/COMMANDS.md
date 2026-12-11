@@ -83,6 +83,36 @@ User programs receive `argc`/`argv` in `main(int argc, char** argv)`:
   argument picker skips, falling back to its default target).
 - Programs that declare `main(void)` are unaffected.
 
+## Exit status
+
+Processes report an exit status (`hstatus_t`, `lib/libh/include/horizon/status.h`):
+
+| Code | Name | Meaning |
+|------|------|---------|
+| 0 | `HST_OK` | Success |
+| 1 | `HST_ERROR` | Generic failure |
+| 2 | `HST_USAGE` | Bad arguments or usage |
+| 3 | `HST_NOT_FOUND` | File, device or name not found |
+| 4 | `HST_IO_ERROR` | Hardware or I/O failure |
+| 5 | `HST_NO_SERVICE` | A required service is unavailable |
+| 6 | `HST_RESOLVE` | Name resolution failed |
+| 7 | `HST_TIMEOUT` | An operation timed out |
+| 8 | `HST_UNREACHABLE` | Host or network unreachable |
+| 126 | `HST_KILLED` | Terminated by another process (kernel-assigned) |
+| 127 | `HST_FAULT` | Terminated by a fault (kernel-assigned) |
+
+How it flows: `main`'s return value is passed by crt0 to libh's
+`exit(status)`, which carries it on the kill syscall. Before
+destroying the process the kernel sends an exit notice — a message
+from `IPORT_KERNEL` with code `HST_NOTICE_CODE`, `args[0]` = dead
+PID, `args[1]` = status — to the parent's main thread, and the same
+facts to `SVC_PROCMGR`. Parents can unpack a received message with
+libh's `status_notice()`. There are still no zombies: the PCB is
+freed immediately, and the kernel logs the outcome on the debug
+console, e.g. `[syscall_kill] Process 3 exited with status 6.`
+Ping uses the codes: success is `HST_OK`, DNS failure is
+`HST_RESOLVE`.
+
 ## Background services (no user commands)
 
 These boot modules provide services over IPC and take no input:

@@ -34,6 +34,8 @@
 #include <string.h>
 #include <malloc.h>
 
+#include <horizon/status.h>
+
 #include "../netd-i586/net_svc.h"
 #include "../util-i586/time.h"
 
@@ -312,7 +314,7 @@ int main(int argc, char** argv)
          */
         if (r == 0) {
             printf("ping: cannot resolve %s\n", target);
-            return 1;
+            return HST_RESOLVE;
         }
         dest_ip = (uint32_t)r;
     }
@@ -325,7 +327,7 @@ int main(int argc, char** argv)
     sock = (int)net_call(NET_CMD_SOCKET, NET_SOCK_ICMP, 0, 0, NULL, 0, NULL, 0);
     if (sock < 0) {
         printf("ping: cannot open ICMP socket\n");
-        return 1;
+        return HST_ERROR;
     }
 
     /* connect() sets the remote address for subsequent sends. */
@@ -333,7 +335,7 @@ int main(int argc, char** argv)
                  NULL, 0, NULL, 0) < 0) {
         printf("ping: cannot set destination\n");
         net_call(NET_CMD_CLOSE, (msgdata_t)sock, 0, 0, NULL, 0, NULL, 0);
-        return 1;
+        return HST_ERROR;
     }
 
     /* ── Echo request / reply loop ── */

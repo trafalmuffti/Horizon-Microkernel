@@ -11,7 +11,7 @@ EXTERN horizon_args_init
 EXTERN horizon_argc
 EXTERN horizon_argv
 EXTERN main
-EXTERN kill
+EXTERN exit
 
 ; =====================
 ; Program Entry (.text)
@@ -36,8 +36,8 @@ _start: mov  esp, _init_stack
         call main
 		add esp, 8
 
-        push 0
-        call kill
+		push eax
+        call exit
         jmp  $
 
 ; =========================

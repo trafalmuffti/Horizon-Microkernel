@@ -26,4 +26,5 @@
 #include <horizon/msg.h>
 
 void internal_tkill(thread_uid_t uid);
+void internal_notify_exit(pid_t pid, pid_t parent, msgdata_t status);
 void internal_ksend(ipcport_t port, msgdata_t code, msgdata_t args[MSG_ARGC]);

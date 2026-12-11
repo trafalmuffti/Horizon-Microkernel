@@ -37,7 +37,7 @@ void syscall_spawn();
 void syscall_launch(pid_t pid, uintptr_t entry);
 void syscall_dispatch(uintptr_t entry, uintptr_t stack);
 void syscall_release(tid_t tid);
-void syscall_kill(pid_t pid);
+void syscall_kill(pid_t pid, msgdata_t status);
 
 void syscall_yield();
 void syscall_wait(ipcport_t sender);
@@ -68,7 +68,7 @@ SYSCALL_TABLE =
 	{ syscall_launch,   2 },
 	{ syscall_dispatch, 2 },
 	{ syscall_release,  1 },
-	{ syscall_kill,     1 },
+	{ syscall_kill,     2 },
 
 	{ syscall_yield,    0 },
 	{ syscall_wait,     1 },

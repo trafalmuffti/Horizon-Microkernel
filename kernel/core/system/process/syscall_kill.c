@@ -23,8 +23,9 @@
 #include <system/internal.h>
 #include <horizon/proc.h>
 #include <horizon/errno.h>
+#include <debug/log.h>
 
-void syscall_kill(pid_t pid)
+void syscall_kill(pid_t pid, msgdata_t status)
 {
 	process_t* owner = process_get(scheduler_curr().pid);
 	if (pid == PID_SELF)
@@ -33,6 +34,8 @@ void syscall_kill(pid_t pid)
 	process_t* target = process_get(pid);
 	if (!target)
 		return syscall_return_set(ENOTAVAIL);
+
+	pid_t parent = target->parent;
 
 	// The caller must have an equal or greater priv than the target.
 	if (owner->priv < target->priv)
@@ -50,11 +53,8 @@ void syscall_kill(pid_t pid)
 	else
 		syscall_return_set(ENONE);
 
-	// Send a message to the process manager saying this PID died.
-	ipcport_t svc_port = service_get(SVC_PROCMGR);
-	if (svc_port)
-	{
-		msgdata_t data[MSG_ARGC] = { pid };
-		internal_ksend(svc_port, SVC_PROCMGR, data);
-	}
+	// Announce the death and its exit status to the parent and the
+	// process manager.
+	dtrace("Process %i exited with status %i.", pid, status);
+	internal_notify_exit(pid, parent, status);
 }

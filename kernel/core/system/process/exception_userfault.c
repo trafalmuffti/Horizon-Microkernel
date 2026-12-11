@@ -21,6 +21,8 @@
 #include <ipc/service.h>
 #include <system/internal.h>
 #include <horizon/svc.h>
+#include <horizon/status.h>
+#include <multitask/process.h>
 #include <horizon/msg.h>
 #include <debug/log.h>
 
@@ -29,18 +31,17 @@ void exception_userfault(isr_t isr)
 	thread_uid_t target_uid = scheduler_curr();
 	dtrace("Process %i exited abnormally.", target_uid.pid);
 
+	process_t* target = process_get(target_uid.pid);
+	pid_t parent = (target) ? target->parent : 0;
+
 	internal_tkill(target_uid);
 
 	// Only a thread was killed, not the entire process.
 	if (target_uid.tid != 0)
 		return;
 
-	// Send a message to the process manager telling which PID died.
-	ipcport_t svc_port = service_get(SVC_PROCMGR);
-	if (svc_port)
-	{
-		// FIXME: Add exception code. (SEGFAULT, etc.)
-		msgdata_t data[MSG_ARGC] = { target_uid.pid };
-		internal_ksend(svc_port, SVC_PROCMGR, data);
-	}
+	// Announce the death to the parent and the process manager.
+	// (A specific exception code would be better than HST_FAULT,
+	// but the fault path does not currently surface one.)
+	internal_notify_exit(target_uid.pid, parent, HST_FAULT);
 }
