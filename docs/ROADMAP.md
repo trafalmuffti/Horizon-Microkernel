@@ -114,6 +114,27 @@ client. Cheap wins:
     microkernel, and it is not meant to run more than a fixed number
     of processes — at that scale the polling costs nothing worth a
     syscall, a timer queue, and the policy that comes with them.
+21. **Untangle boot: an init process instead of module-as-process.**
+    Multiboot modules are a file *delivery* mechanism — opaque blobs
+    plus a string — but `startp_load` uses them as the process
+    model: every module is assumed to be an ELF, validated or
+    silently skipped, and started at `PRIV_DRIVER`. The costs are
+    structural: no types, names, ordering or dependencies (servers
+    poll and spin waiting for each other — fatfs loops on
+    `get_dev_addr("/dev/ata")`), no way to mark a module
+    unprivileged, no restart or replacement, and the module string
+    means different things per bootloader (GRUB passes arguments,
+    QEMU's `-initrd` passes the path as typed, which is why `ping`
+    had to guess which token was itself). How it should work: the
+    kernel creates exactly one userspace process, an init, and
+    hands it the module list; init holds the policy — which blob is
+    which server, in what order, at what privilege, with what
+    arguments, and what restarts when one dies. Modules bootstrap
+    the first servers only; everything after storage is up comes
+    from disk via spawn/grant/launch, the way the shell's `load`
+    (item 3) already does it. Linux's initrd is the model: one blob
+    of *data*, unpacked as a filesystem, and a single `/init` that
+    starts the world — delivery and execution kept separate.
 
 ## Suggested order
 
