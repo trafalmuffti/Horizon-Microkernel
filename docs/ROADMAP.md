@@ -153,6 +153,22 @@ client. Cheap wins:
     initrd is the model for the delivery half: one blob of *data*,
     unpacked as a filesystem — delivery and execution kept
     separate.
+22. **Exit statuses go to the shell, not the process
+    directory.** Item 21 made the process directory the parent of
+    everything it starts, so the kernel's exit notices land there
+    and are only logged (`[procdir] Process N exited with status
+    S.`). The shell — the process the user is actually sitting at —
+    only ever sees statuses for programs it `load`ed itself. Route
+    them to the shell instead: when a process dies, its exit status
+    and any message that comes with the death should be delivered
+    to the shell, which can print it at the prompt the way it
+    already does for its own children. The kernel stays out of it
+    entirely — notices still go only to the parent. The mechanism
+    is libh: the shell registers a service name (`SVC_SHELL`) with
+    `svcown` when it starts, libh gains a helper that resolves the
+    shell's port with `svcid`, and each program that receives an
+    exit notice for a child (the process directory above all)
+    forwards it to the shell rather than consuming it itself.
 
 ## Suggested order
 

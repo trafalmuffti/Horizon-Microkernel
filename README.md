@@ -4,7 +4,7 @@ A hobby operating system written in C for **x86 (i586)** and **RISC-V 64-bit**. 
 
 This has been forked after the [original](https://github.com/wquist/Horizon-Microkernel) was archived.
 
-Documentation: [command reference](docs/COMMANDS.md) (shell, ping, program arguments, build/run) and [feature roadmap](docs/ROADMAP.md).
+Documentation: [command reference](docs/COMMANDS.md) (shell, ping, program arguments, build/run), [system call reference](docs/SYSCALLS.md), and [feature roadmap](docs/ROADMAP.md).
 
 What runs on it
 -
